@@ -29,6 +29,16 @@ services:
     container_name: redis
     restart: unless-stopped
 
+  celery_worker:
+    build: .
+    container_name: celery_worker
+    command: celery -A core worker --loglevel=info
+    volumes:
+      - ./core:/app
+    depends_on:
+      - redis
+      - backend
+
   master:
     image: locustio/locust
     ports:
