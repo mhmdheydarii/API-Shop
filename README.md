@@ -27,6 +27,7 @@ A RESTful e-commerce API built with Django and Django REST Framework.
   <li>PostgreSQL</li>
   <li>Docker</li>
   <li>Redis</li>
+  <li>Celery</li>
   <li>Rate Limiting</li>
   <li>Swagger</li>
 </ul>
