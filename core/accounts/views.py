@@ -6,6 +6,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework.permissions import IsAuthenticated
 from django.shortcuts import get_object_or_404
 from rest_framework.throttling import ScopedRateThrottle
+from django.contrib.auth.hashers import make_password, check_password
 from django.utils import timezone
 from datetime import timedelta
 import secrets
@@ -80,12 +81,13 @@ class PasswordResetView(APIView):
             return Response({"message":"If this email exists, an OTP has been sent."}, status=status.HTTP_200_OK)
 
         request.session["password_reset_user_id"] = user.id
-        otp_password = ''.join(secrets.choice("0123456789") for i in range(8))
+        otp = secrets.randbelow(10**8)
+        otp_password = f"{otp:08d}"
         created_date = timezone.now()
         
         OtpTokenModel.objects.filter(user=user, is_verified=False).delete()
 
-        otp_token = OtpTokenModel.objects.create(otp=otp_password, 
+        otp_token = OtpTokenModel.objects.create(otp=make_password(otp_password), 
                                                 user=user,
                                                 expired_date=created_date+timedelta(minutes=2))
 
@@ -114,10 +116,9 @@ class PasswordResetVerifyView(APIView):
 
         otp = OtpTokenModel.objects.filter(
             user=user, 
-            otp=otp_code,
             is_verified=False
             ).first()
-        if not otp:
+        if not otp or not check_password(otp_code,otp.otp):
             return Response({"message":"This Token is invalid"}, status=status.HTTP_400_BAD_REQUEST)
 
         if otp.expired_date <= timezone.now():
