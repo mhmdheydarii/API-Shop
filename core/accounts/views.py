@@ -4,8 +4,6 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework.permissions import IsAuthenticated
-from django.core.mail import send_mail
-from django.conf import settings
 from django.shortcuts import get_object_or_404
 from rest_framework.throttling import ScopedRateThrottle
 from django.utils import timezone
@@ -20,6 +18,7 @@ from .serializers import (RegistrationSerializer,
                         PasswordResetCompleteSerializer
                         )
 from .models import User, OtpTokenModel
+from .tasks import send_otp_email
 # Create your views here.
 
 
@@ -90,12 +89,7 @@ class PasswordResetView(APIView):
                                                 user=user,
                                                 expired_date=created_date+timedelta(minutes=2))
 
-        send_mail(
-            subject="This is you`r OTP code",
-            message=f"Your OTP code for resetting your password is: {otp_password}\nThis code will expire in 2 minutes.",
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[user.email]
-        )
+        send_otp_email.delay(email=user.email, otp=otp_password)
 
         return Response({"message":"Code sent to your email"}, status=status.HTTP_200_OK)
 
