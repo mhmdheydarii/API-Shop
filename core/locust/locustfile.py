@@ -4,4 +4,4 @@ class HelloWorldUser(HttpUser):
 
     @task
     def product_list(self):
-        self.client.get("/shop/products/")
+        self.client.get("/shop/product/صثب/detail/")
