@@ -6,6 +6,8 @@ from rest_framework import status
 from rest_framework.filters import OrderingFilter, SearchFilter
 from django.shortcuts import get_object_or_404
 from django.core.cache import cache
+from django_redis import get_redis_connection
+from redis.exceptions import LockNotOwnedError
 
 from .serializers import ProductListSerializer, ProductDetailSerializer
 from .models import ProductModel
@@ -35,10 +37,38 @@ class ProductsListView(ListAPIView):
 
         if products_data is not None:
             return Response(products_data)
+
+        redis_client = get_redis_connection("default")
+
+        lock = redis_client.lock(
+            f"lock:{cache_key}",
+            timeout=30,
+            blocking_timeout=10,
+            sleep=0.1
+        )
+
+        acquired = lock.acquire(blocking=True)
+        if not acquired:
+            return Response(
+                {"detail": "Service temporarily unavailable."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        try:
+            products_data = cache.get(cache_key)
+            if products_data is not None:
+                return Response(products_data)
+
+            response = super().list(request, *args, **kwargs)
+            cache.set(cache_key, response.data, 60*15)
+            return response
+
+        finally:
+            try:
+                lock.release()
+            except LockNotOwnedError:
+                pass
         
-        response = super().list(request, *args, **kwargs)
-        cache.set(cache_key, response.data, 60*15)
-        return response
 
     
 
@@ -54,15 +84,41 @@ class ProductDetailView(APIView):
         if product_data is not None:
             return Response(product_data)
 
-        produtc = get_object_or_404(
-            ProductModel.objects.select_related("category"),
-            slug=slug, 
-            status=True
-            )
-        serializer = ProductDetailSerializer(produtc)
+        redis_client = get_redis_connection("default")
 
-        cache.set(cache_key, serializer.data, 60 * 15)
-        return Response(serializer.data, status=status.HTTP_200_OK)
+        lock = redis_client.lock(
+            f"lock:{cache_key}",
+            timeout=30,
+            blocking_timeout=10,
+            sleep=0.1
+        )
+
+        acquired = lock.acquire(blocking=True)
+
+        if not acquired:
+            return Response({"detail": "Service temporarily unavailable."},
+                            status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+        try:
+            product_data = cache.get(cache_key)
+            if product_data is not None:
+                return Response(product_data)
+            
+            product = get_object_or_404(
+                ProductModel.objects.select_related("category"),
+                slug=slug, 
+                status=True
+                )
+            serializer = ProductDetailSerializer(product)
+
+            cache.set(cache_key, serializer.data, 60 * 15)
+            return Response(serializer.data, status=status.HTTP_200_OK)
+        
+        finally:
+            try:
+                lock.release()
+            except LockNotOwnedError:
+                pass
     
 
 
